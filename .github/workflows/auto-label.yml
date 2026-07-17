@@ -1,0 +1,49 @@
+name: Auto-label issues
+
+# Public reporters cannot apply labels via the issues/new?labels= query param (triage rights
+# required). Game clients embed `<!-- issue-labels: Name1, Name2 -->` in the body; this job
+# applies those on open. Title prefixes [Bug]/[Feature] are a fallback when the marker is missing.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Apply labels from body marker / title
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const title = issue.title || '';
+            const body = issue.body || '';
+            const wanted = new Set();
+
+            const marker = body.match(/<!--\s*issue-labels:\s*([\s\S]*?)-->/i);
+            if (marker) {
+              for (const part of marker[1].split(',')) {
+                const name = part.trim();
+                if (name) wanted.add(name);
+              }
+            }
+
+            if (/^\[Bug\]/i.test(title)) wanted.add('bug');
+            if (/^\[Feature\]/i.test(title)) wanted.add('enhancement');
+
+            if (wanted.size === 0) {
+              core.info('No labels to apply');
+              return;
+            }
+
+            const names = [...wanted];
+            core.info(`Applying labels: ${names.join(', ')}`);
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              labels: names,
+            });
